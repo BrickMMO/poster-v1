@@ -1,735 +1,291 @@
 #!/usr/bin/env python3
-"""
-Firebase Real-time Control System for k107
 
-Firebase variables:
-    lights-1
-    fans-1
-    rooms-1
-    display
-
-Threads:
-    Generic -> OLED Screen 0 battery animation
-    Fans    -> OLED Screen 7 fan animation
-    Rooms   -> 8 x 32 LED grid
-"""
-
-import firebase_admin
-from firebase_admin import credentials, db
-
-import time
-import sys
-import threading
-import random
-import smbus2
 import math
-
-from rpi_ws281x import PixelStrip, Color
+import time
 
 from luma.core.interface.serial import i2c
-from luma.oled.device import sh1106
-from luma.oled.device import ssd1306
 from luma.core.render import canvas
-
-from PIL import Image, ImageDraw, ImageFont
-
-
-# --------------------------------------------------
-# Firebase
-# --------------------------------------------------
-
-FIREBASE_PATH = 'k107'
-SERVICE_ACCOUNT_KEY = 'serviceAccountKey.json'
-
-state = {
-    'lights-1': None,
-    'fans-1': None,
-    'rooms-1': None,
-    'display': None
-}
-
-
-# --------------------------------------------------
-# TCA9548A / I2C
-# --------------------------------------------------
+from luma.oled.device import sh1106, ssd1306
+from PIL import ImageFont
+from rpi_ws281x import Color
+from rpi_ws281x.rpi_ws281x import ws
+from smbus2 import SMBus
 
 TCA_ADDRESS = 0x70
 OLED_ADDRESS = 0x3C
+WIDE_OLED_CHANNEL = 0
+SQUARE_OLED_CHANNEL = 7
 
-i2c_lock = threading.Lock()
+GRID_WIDTH = 32
+GRID_HEIGHT = 8
+GRID_COUNT = GRID_WIDTH * GRID_HEIGHT
+GRID_LIT_COUNT = GRID_COUNT
+GRID_PIN = 18
+GRID_CHANNEL = 0
+GRID_BRIGHTNESS = 50
+GRID_SERPENTINE = True
+GRID_WAVE_COLORS = (
+    Color(0, 0, 255),    # Blue
+    Color(0, 255, 0),    # Green
+    Color(255, 0, 255),  # Purple
+)
+
+STRIP_COUNT = 20
+STRIP_PIN = 19
+STRIP_CHANNEL = 1
+STRIP_BRIGHTNESS = 50
+
+LED_DMA = 10
+LED_BRIGHTNESS = 24
+LED_BLUE = Color(0, 0, 255)
+FRAME_DELAY = 0.5
+
+wide_oled = None
+square_oled = None
+led_controller = None
+led_controller_started = False
+led_grid = None
+led_strip = None
+
+# Five rows by three columns, drawn at double width and triple height.
+DIGITS = {
+    "0": (7, 5, 5, 5, 7),
+    "1": (2, 6, 2, 2, 7),
+    "2": (7, 1, 7, 4, 7),
+    "3": (7, 1, 7, 1, 7),
+    "4": (5, 5, 7, 1, 1),
+    "5": (7, 4, 7, 1, 7),
+    "6": (7, 4, 7, 5, 7),
+    "7": (7, 1, 2, 4, 4),
+    "8": (7, 5, 7, 5, 7),
+    "9": (7, 5, 7, 1, 7),
+    "%": (4, 1, 2, 4, 1),
+}
 
 
-def select_tca_channel(channel):
+def init_wide_oled():
+    global wide_oled
 
-    bus = smbus2.SMBus(1)
-
-    bus.write_byte(
-        TCA_ADDRESS,
-        channel
+    bus.write_byte(TCA_ADDRESS, 1 << WIDE_OLED_CHANNEL)
+    wide_oled = sh1106(
+        i2c(port=1, address=OLED_ADDRESS),
+        width=128,
+        height=32,
     )
 
-    bus.close()
+
+def update_wide_oled():
+    bus.write_byte(TCA_ADDRESS, 1 << WIDE_OLED_CHANNEL)
+
+    # Cycle from 60% to 80% and back at one point per half-second.
+    elapsed = time.monotonic() - started_at
+    step = int(elapsed / 0.5) % 40
+    percent = 60 + min(step, 40 - step)
+
+    with canvas(wide_oled) as draw:
+        draw.rectangle((0, 0, 89, 31), outline="white")
+        draw.rectangle((90, 10, 95, 21), fill="white")
+
+        fill_width = round(84 * percent / 100)
+        draw.rectangle((3, 3, 3 + fill_width - 1, 28), fill="white")
+
+        for index, character in enumerate(f"{percent}%"):
+            for row, pattern in enumerate(DIGITS[character]):
+                for column in range(3):
+                    if pattern & (4 >> column):
+                        x = 100 + index * 9 + column * 2
+                        y = 8 + row * 3
+                        draw.rectangle((x, y, x + 1, y + 2), fill="white")
 
 
-# --------------------------------------------------
-# Firebase Functions
-# --------------------------------------------------
+def init_square_oled():
+    global square_oled
 
-def initialize_firebase():
+    bus.write_byte(TCA_ADDRESS, 1 << SQUARE_OLED_CHANNEL)
+    square_oled = ssd1306(
+        i2c(port=1, address=OLED_ADDRESS),
+        width=128,
+        height=64,
+    )
+
+
+def update_square_oled():
+    bus.write_byte(TCA_ADDRESS, 1 << SQUARE_OLED_CHANNEL)
 
     try:
-
-        firebase_admin.get_app()
-
-    except ValueError:
-
-        try:
-
-            cred = credentials.Certificate(
-                SERVICE_ACCOUNT_KEY
-            )
-
-            firebase_admin.initialize_app(
-                cred,
-                {
-                    'databaseURL':
-                    'https://brickmmoposter-default-rtdb.firebaseio.com'
-                }
-            )
-
-            print(
-                'Firebase initialized successfully'
-            )
-
-        except FileNotFoundError:
-
-            print(
-                f'Error: {SERVICE_ACCOUNT_KEY} not found'
-            )
-
-            sys.exit(1)
-
-        except Exception as e:
-
-            print(
-                f'Firebase initialization error: {e}'
-            )
-
-            sys.exit(1)
-
-
-def on_variable_change(variable_name):
-
-    def callback(message):
-
-        value = message.data
-
-        state[variable_name] = value
-
-        timestamp = time.strftime(
-            '%Y-%m-%d %H:%M:%S'
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 10
         )
+    except OSError:
+        font = ImageFont.load_default()
 
-        print(
-            f'[{timestamp}] '
-            f'{variable_name} changed to: {value}'
-        )
+    # Each simulated reading has its own range and timing.
+    elapsed = time.monotonic() - started_at
+    battery = round(75 + 9 * math.sin(math.tau * elapsed / 23))
+    temperature = round(35 + 3 * math.sin(math.tau * elapsed / 31))
+    load = round(45 + 15 * math.sin(math.tau * elapsed / 13))
 
-    return callback
-
-
-def setup_listeners():
-
-    variables = [
-        'lights-1',
-        'fans-1',
-        'rooms-1',
-        'display'
-    ]
-
-    for var_name in variables:
-
-        ref = db.reference(
-            f'{FIREBASE_PATH}/{var_name}'
-        )
-
-        initial_value = ref.get()
-
-        state[var_name] = initial_value
-
-        print(
-            f'Initial {var_name}: '
-            f'{initial_value}'
-        )
-
-        ref.listen(
-            on_variable_change(var_name)
-        )
-
-        print(
-            f'Listener set up for {var_name}'
-        )
-
-
-# --------------------------------------------------
-# Generic Thread
-# --------------------------------------------------
-
-def generic():
-
-    print(
-        'Thread Started: Generic'
+    dials = (
+        (21, "BATT", battery, 100, f"{battery}%"),
+        (64, "TEMP", temperature, 60, f"{temperature}C"),
+        (106, "LOAD", load, 100, f"{load}%"),
     )
 
-    with i2c_lock:
+    def centered_text(draw, text, center_x, y):
+        left, top, right, _ = draw.textbbox((0, 0), text, font=font)
+        x = center_x - (right - left) // 2 - left
+        draw.text((x, y - top), text, font=font, fill="white")
 
-        select_tca_channel(0x01)
+    with canvas(square_oled) as draw:
+        centered_text(draw, "POWER ONLINE", 64, 1)
 
-        device = sh1106(
-            i2c(
-                port=1,
-                address=OLED_ADDRESS
-            ),
-            width=128,
-            height=32
-        )
-
-    font = ImageFont.load_default()
-
-    battery = 82
-
-    while True:
-
-        with i2c_lock:
-
-            select_tca_channel(0x01)
-
-            battery += random.choice(
-                [-2, -1, 1, 2]
+        for x, label, value, maximum, readout in dials:
+            y = 28
+            radius = 13
+            draw.arc(
+                (x - radius, y - radius, x + radius, y + radius),
+                start=135,
+                end=405,
+                fill="white",
             )
 
-            battery = max(
-                10,
-                min(99, battery)
-            )
+            angle = math.radians(135 + 270 * value / maximum)
+            tip_x = x + round(10 * math.cos(angle))
+            tip_y = y + round(10 * math.sin(angle))
+            draw.line((x, y, tip_x, tip_y), fill="white")
+            draw.rectangle((x - 1, y - 1, x + 1, y + 1), fill="white")
 
-            with canvas(device) as draw:
-
-                draw.rectangle(
-                    (1, 1, 85, 29),
-                    outline="white"
-                )
-
-                draw.rectangle(
-                    (86, 10, 90, 21),
-                    fill="white"
-                )
-
-                fill_width = int(
-                    80 * battery / 100
-                )
-
-                if fill_width > 0:
-
-                    draw.rectangle(
-                        (
-                            4,
-                            4,
-                            4 + fill_width,
-                            26
-                        ),
-                        fill="white"
-                    )
-
-                text = f'{battery}%'
-
-                text_image = Image.new(
-                    "1",
-                    (32, 16),
-                    0
-                )
-
-                text_draw = ImageDraw.Draw(
-                    text_image
-                )
-
-                text_draw.text(
-                    (1, 1),
-                    text,
-                    font=font,
-                    fill=1
-                )
-
-                text_image = text_image.resize(
-                    (32, 32),
-                    Image.Resampling.NEAREST
-                )
-
-                draw.bitmap(
-                    (94, 0),
-                    text_image,
-                    fill="white"
-                )
-
-        time.sleep(
-            random.uniform(
-                0.5,
-                0.8
-            )
-        )
+            centered_text(draw, readout, x, 43)
+            centered_text(draw, label, x, 53)
 
 
-# --------------------------------------------------
-# Fans Thread
-# --------------------------------------------------
+def configure_led_channel(index, pin, count, brightness=LED_BRIGHTNESS):
+    channel = ws.ws2811_channel_get(led_controller, index)
+    ws.ws2811_channel_t_gpionum_set(channel, pin)
+    ws.ws2811_channel_t_count_set(channel, count)
+    ws.ws2811_channel_t_invert_set(channel, 0)
+    ws.ws2811_channel_t_brightness_set(channel, brightness)
+    ws.ws2811_channel_t_strip_type_set(channel, ws.WS2811_STRIP_GRB)
+    return channel
 
-def fans():
 
-    print(
-        'Thread Started: Fans'
+def init_led_grid():
+    global led_grid
+
+    led_grid = configure_led_channel(
+        GRID_CHANNEL, GRID_PIN, GRID_COUNT, GRID_BRIGHTNESS
     )
 
-    with i2c_lock:
 
-        select_tca_channel(0x80)
+def update_led_grid(lit_count=GRID_COUNT):
+    offset = int((time.monotonic() - started_at) / FRAME_DELAY)
+    band_width = 5
 
-        device = ssd1306(
-            i2c(
-                port=1,
-                address=OLED_ADDRESS
-            ),
-            width=128,
-            height=64
-        )
-
-    font = ImageFont.load_default()
-
-    angle = 0
-
-    left_percent = 20
-    right_percent = 35
-
-    left_direction = 1
-    right_direction = -1
-
-    while True:
-
-        with i2c_lock:
-
-            select_tca_channel(0x80)
-
-            if state['fans-1']:
-
-                left_percent += left_direction
-                right_percent += right_direction
-
-                if left_percent >= 40:
-                    left_direction = -1
-
-                if left_percent <= 20:
-                    left_direction = 1
-
-                if right_percent >= 40:
-                    right_direction = -1
-
-                if right_percent <= 20:
-                    right_direction = 1
-
-                with canvas(device) as draw:
-
-                    draw.rectangle(
-                        (0, 0, 63, 63),
-                        outline="white"
-                    )
-
-                    draw.rectangle(
-                        (64, 0, 127, 63),
-                        outline="white"
-                    )
-
-                    fan_display = [
-                        (32, 22, left_percent),
-                        (96, 22, right_percent)
-                    ]
-
-                    for cx, cy, percent in fan_display:
-
-                        draw.ellipse(
-                            (
-                                cx - 17,
-                                cy - 17,
-                                cx + 17,
-                                cy + 17
-                            ),
-                            outline="white"
-                        )
-
-                        for i in range(4):
-
-                            a = (
-                                angle +
-                                (i * math.pi / 2)
-                            )
-
-                            x1 = (
-                                cx +
-                                int(
-                                    math.cos(a) * 3
-                                )
-                            )
-
-                            y1 = (
-                                cy +
-                                int(
-                                    math.sin(a) * 3
-                                )
-                            )
-
-                            x2 = (
-                                cx +
-                                int(
-                                    math.cos(a + 0.4) * 14
-                                )
-                            )
-
-                            y2 = (
-                                cy +
-                                int(
-                                    math.sin(a + 0.4) * 14
-                                )
-                            )
-
-                            draw.line(
-                                (
-                                    x1,
-                                    y1,
-                                    x2,
-                                    y2
-                                ),
-                                fill="white",
-                                width=3
-                            )
-
-                        draw.ellipse(
-                            (
-                                cx - 3,
-                                cy - 3,
-                                cx + 3,
-                                cy + 3
-                            ),
-                            fill="white"
-                        )
-
-                        text = f'{percent}%'
-
-                        bbox = draw.textbbox(
-                            (0, 0),
-                            text,
-                            font=font
-                        )
-
-                        text_width = (
-                            bbox[2] - bbox[0]
-                        )
-
-                        draw.text(
-                            (
-                                cx - text_width // 2,
-                                47
-                            ),
-                            text,
-                            font=font,
-                            fill="white"
-                        )
-
-                angle += 0.3
-
-                if angle >= math.pi * 2:
-                    angle -= math.pi * 2
-
+    for row in range(GRID_HEIGHT):
+        for column in range(GRID_WIDTH):
+            if GRID_SERPENTINE and row % 2 == 1:
+                pixel = row * GRID_WIDTH + (GRID_WIDTH - 1 - column)
             else:
+                pixel = row * GRID_WIDTH + column
 
-                left_percent = 0
-                right_percent = 0
-
-                with canvas(device) as draw:
-
-                    draw.rectangle(
-                        (0, 0, 63, 63),
-                        outline="white"
-                    )
-
-                    draw.rectangle(
-                        (64, 0, 127, 63),
-                        outline="white"
-                    )
-
-                    fan_display = [
-                        (32, 22, 0),
-                        (96, 22, 0)
-                    ]
-
-                    for cx, cy, percent in fan_display:
-
-                        draw.ellipse(
-                            (
-                                cx - 17,
-                                cy - 17,
-                                cx + 17,
-                                cy + 17
-                            ),
-                            outline="white"
-                        )
-
-                        for i in range(4):
-
-                            a = i * math.pi / 2
-
-                            x1 = (
-                                cx +
-                                int(math.cos(a) * 3)
-                            )
-
-                            y1 = (
-                                cy +
-                                int(math.sin(a) * 3)
-                            )
-
-                            x2 = (
-                                cx +
-                                int(math.cos(a + 0.4) * 14)
-                            )
-
-                            y2 = (
-                                cy +
-                                int(math.sin(a + 0.4) * 14)
-                            )
-
-                            draw.line(
-                                (
-                                    x1,
-                                    y1,
-                                    x2,
-                                    y2
-                                ),
-                                fill="white",
-                                width=3
-                            )
-
-                        draw.ellipse(
-                            (
-                                cx - 3,
-                                cy - 3,
-                                cx + 3,
-                                cy + 3
-                            ),
-                            fill="white"
-                        )
-
-                        text = f'{percent}%'
-
-                        bbox = draw.textbbox(
-                            (0, 0),
-                            text,
-                            font=font
-                        )
-
-                        text_width = (
-                            bbox[2] - bbox[0]
-                        )
-
-                        draw.text(
-                            (
-                                cx - text_width // 2,
-                                47
-                            ),
-                            text,
-                            font=font,
-                            fill="white"
-                        )
-
-        time.sleep(0.1)
+            band = (column + row - offset) // band_width
+            color = GRID_WAVE_COLORS[band % len(GRID_WAVE_COLORS)]
+            ws.ws2811_led_set(led_grid, pixel, color if pixel < lit_count else 0)
 
 
-# --------------------------------------------------
-# Rooms Thread
-# --------------------------------------------------
+def init_led_strip():
+    global led_strip
 
-def rooms():
+    led_strip = configure_led_channel(STRIP_CHANNEL, STRIP_PIN, STRIP_COUNT, STRIP_BRIGHTNESS)
 
-    print(
-        'Thread Started: Rooms'
-    )
 
-    LED_COUNT = 256
-    LED_PIN = 18
+def update_led_strip(lit_count=STRIP_COUNT):
+    for pixel in range(STRIP_COUNT):
+        color = LED_BLUE if pixel < lit_count else 0
+        ws.ws2811_led_set(led_strip, pixel, color)
 
-    grid = PixelStrip(
-        LED_COUNT,
-        LED_PIN,
-        dma=10,
-        channel=0
-    )
 
-    grid.begin()
+def init_led_outputs():
+    global led_controller, led_controller_started
 
-    while True:
+    led_controller = ws.new_ws2811_t()
+    ws.ws2811_t_freq_set(led_controller, 800000)
+    ws.ws2811_t_dmanum_set(led_controller, LED_DMA)
 
-        if state['rooms-1']:
+    init_led_grid()
+    init_led_strip()
 
-            for i in range(LED_COUNT):
+    result = ws.ws2811_init(led_controller)
+    if result != 0:
+        message = ws.ws2811_get_return_t_str(result)
+        raise RuntimeError(f"LED initialization failed: {message}")
 
-                # random choose 1, 2, 3
-                choice = random.choice([1, 2, 3])
-                if choice == 1:
-                    grid.setPixelColor(
-                        i,
-                        Color(0, 5, 1)
-                    )
-                elif choice == 2:
-                    grid.setPixelColor(
-                        i,
-                        Color(5, 1, 5)
-                    )
-                else:
-                    grid.setPixelColor(
-                        i,
-                        Color(0, 1, 5)
-                    )
+    led_controller_started = True
 
-            grid.show()
 
-            time.sleep(1)
+def render_led_outputs():
+    result = ws.ws2811_render(led_controller)
+    if result != 0:
+        message = ws.ws2811_get_return_t_str(result)
+        raise RuntimeError(f"LED update failed: {message}")
 
-        else:
-
-            # Turn entire grid off
-            for i in range(LED_COUNT):
-
-                grid.setPixelColor(
-                    i,
-                    Color(0, 0, 0)
-                )
-
-            grid.show()
-
-        time.sleep(0.1)
-
-def lights():
-
-    print('Lights test started')
-
-    LED_COUNT = 150
-    LED_PIN = 19
-
-    strip = PixelStrip(
-        LED_COUNT,
-        LED_PIN,
-        dma=11,
-        channel=1
-    )
-
-    strip.begin()
-
-    # Clear the strip first
-    for i in range(LED_COUNT):
-        strip.setPixelColor(i, Color(0, 0, 0))
-    strip.show()
-
-    time.sleep(1)
-
-    # Turn entire strip red
-    for i in range(LED_COUNT):
-        strip.setPixelColor(i, Color(1, 0, 0))
-
-    strip.show()
-
-    while True:
-        time.sleep(1)
-
-# --------------------------------------------------
-# Main
-# --------------------------------------------------
 
 def main():
+    update_wide_oled()
+    update_square_oled()
+    update_led_grid()
+    update_led_strip()
+    render_led_outputs()
 
-    print('Firebase k107 Control System')
-    print('=' * 50)
 
-    initialize_firebase()
+def run():
+    init_wide_oled()
+    init_square_oled()
+    init_led_outputs()
 
-    setup_listeners()
+    print("Both OLEDs, grid, and strip are running. Press Ctrl+C to stop.", flush=True)
 
-    print(
-        'All listeners active. '
-        'Monitoring for changes...'
-    )
+    while True:
+        main()
+        time.sleep(FRAME_DELAY)
 
-    print('Press Ctrl+C to stop\n')
 
-    # Generic
-    generic_thread = threading.Thread(
-        target=generic,
-        daemon=True
-    )
-
-    generic_thread.start()
-
-    print('Generic thread running.')
-
-    # Fans
-    fans_thread = threading.Thread(
-        target=fans,
-        daemon=True
-    )
-
-    fans_thread.start()
-
-    print('Fans thread running.')
-
-    # Rooms
-    rooms_thread = threading.Thread(
-        target=rooms,
-        daemon=True
-    )
-
-    rooms_thread.start()
-
-    print('Rooms thread running.')
-
-    # Lights
-    lights_thread = threading.Thread(
-        target=lights,
-        daemon=True
-    )
-
-    lights_thread.start()
-
-    print('Lights thread running.')
+def clear_led_outputs():
+    if led_controller is None:
+        return
 
     try:
-
-        while True:
-
-            time.sleep(1)
-
-    except KeyboardInterrupt:
-
-        print(
-            'Shutting down...'
-        )
-
-        firebase_admin.delete_app(
-            firebase_admin.get_app()
-        )
-
-        print(
-            'Firebase connection closed'
-        )
-
-        sys.exit(0)
+        if led_controller_started:
+            try:
+                update_led_grid(0)
+                update_led_strip(0)
+                render_led_outputs()
+                ws.ws2811_wait(led_controller)
+            finally:
+                ws.ws2811_fini(led_controller)
+    finally:
+        ws.delete_ws2811_t(led_controller)
 
 
-if __name__ == '__main__':
+def clear_oleds():
+    for channel, oled in (
+        (WIDE_OLED_CHANNEL, wide_oled),
+        (SQUARE_OLED_CHANNEL, square_oled),
+    ):
+        if oled is not None:
+            bus.write_byte(TCA_ADDRESS, 1 << channel)
+            oled.clear()
 
-    main()
+
+if __name__ == "__main__":
+    with SMBus(1) as bus:
+        started_at = time.monotonic()
+        try:
+            run()
+        except KeyboardInterrupt:
+            print("\nPoster stopped.")
+        finally:
+            try:
+                clear_led_outputs()
+            finally:
+                clear_oleds()
