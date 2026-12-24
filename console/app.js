@@ -403,6 +403,7 @@ function loadSlides() {
                         name: child.val().name || "",
                         image: child.val().image || "",
                         youtube: child.val().youtube || "",
+                        url: child.val().url || "",
                         poster: child.val().poster || ""
                     });
                 });
@@ -419,6 +420,7 @@ function addSlide() {
     const name = document.getElementById("slide-name-input").value.trim();
     const imageFile = document.getElementById("slide-image-input").files[0];
     const youtube = document.getElementById("slide-youtube-input").value.trim();
+    const url = document.getElementById("slide-url-input").value.trim();
     const poster = document.getElementById("slide-poster-select").value;
 
     const errorDiv = document.getElementById("slide-add-error");
@@ -455,6 +457,7 @@ function addSlide() {
             name: name,
             image: "",
             youtube: youtube,
+            url: url,
             poster: poster
         }).then(() => {
             document.getElementById("slide-upload-progress").style.display = "none";
@@ -462,6 +465,7 @@ function addSlide() {
             document.getElementById("slide-name-input").value = "";
             document.getElementById("slide-image-input").value = "";
             document.getElementById("slide-youtube-input").value = "";
+            document.getElementById("slide-url-input").value = "";
             document.getElementById("slide-poster-select").value = "";
             document.getElementById("image-preview-container").style.display = "none";
             goToSlidesListPage();
@@ -491,6 +495,7 @@ function addSlide() {
                 name: name,
                 image: imageUrl,
                 youtube: youtube,
+                url: url,
                 poster: poster
             });
         })
@@ -500,6 +505,7 @@ function addSlide() {
             document.getElementById("slide-name-input").value = "";
             document.getElementById("slide-image-input").value = "";
             document.getElementById("slide-youtube-input").value = "";
+            document.getElementById("slide-url-input").value = "";
             document.getElementById("slide-poster-select").value = "";
             document.getElementById("image-preview-container").style.display = "none";
             goToSlidesListPage();
@@ -538,6 +544,7 @@ function goToEditSlide(slideId) {
     document.getElementById("edit-image-preview").style.display = slide.image ? "block" : "none";
     document.getElementById("edit-slide-image-input").value = "";
     document.getElementById("edit-slide-youtube-input").value = slide.youtube || "";
+    document.getElementById("edit-slide-url-input").value = slide.url || "";
     document.getElementById("edit-new-image-preview").style.display = "none";
     document.getElementById("slide-edit-error").style.display = "none";
     updateEditSlidesPosterSelect(slide.poster);
@@ -548,6 +555,7 @@ function saveSlide() {
     const name = document.getElementById("edit-slide-name-input").value.trim();
     const imageFile = document.getElementById("edit-slide-image-input").files[0];
     const youtube = document.getElementById("edit-slide-youtube-input").value.trim();
+    const url = document.getElementById("edit-slide-url-input").value.trim();
     const poster = document.getElementById("edit-slide-poster-select").value;
 
     const errorDiv = document.getElementById("slide-edit-error");
@@ -583,6 +591,7 @@ function saveSlide() {
                     name: name,
                     image: imageUrl,
                     youtube: youtube,
+                    url: url,
                     poster: poster
                 });
             })
@@ -607,6 +616,7 @@ function saveSlide() {
         state.db.ref(`console/slides/${state.editingSlideId}`).update({
             name: name,
             youtube: youtube,
+            url: url,
             poster: poster
         }).then(() => {
             document.getElementById("slide-edit-progress").style.display = "none";
@@ -646,6 +656,10 @@ function renderSlides() {
         if (slide.youtube) {
             if (mediaInfo) mediaInfo += " | ";
             mediaInfo += `<a href="${escapeHtml(slide.youtube)}" target="_blank" class="w3-text-red"><i class="fas fa-play"></i> YouTube</a>`;
+        }
+        if (slide.url) {
+            if (mediaInfo) mediaInfo += " | ";
+            mediaInfo += `<a href="${escapeHtml(slide.url)}" target="_blank" class="w3-text-blue"><i class="fas fa-qrcode"></i> QR</a>`;
         }
         if (!mediaInfo) {
             mediaInfo = '<span class="w3-text-grey">No media</span>';

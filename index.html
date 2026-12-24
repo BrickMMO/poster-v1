@@ -11,6 +11,9 @@
             margin: 0;
             padding: 0;
         }
+        body.slideshow-active {
+            cursor: none;
+        }
         .poster-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -65,6 +68,29 @@
             width: 0;
             animation: progress 10s linear forwards;
         }
+        #qr-code-container {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+            display: none;
+            z-index: 100;
+            width: 225px;
+            height: 225px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        #qr-code-container canvas {
+            max-width: 100% !important;
+            max-height: 100% !important;
+            width: auto !important;
+            height: auto !important;
+        }
     </style>
 </head>
 <body class="w3-light-grey">
@@ -93,6 +119,7 @@
             <div id="youtube-player-container" style="display: none; width: 100%; height: 100vh;">
                 <iframe id="youtube-player" style="width: 100%; height: 100%; border: none;"></iframe>
             </div>
+            <div id="qr-code-container"></div>
             <div class="progress-bar" id="progress-bar"></div>
         </div>
     </div>
@@ -101,6 +128,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-compat.js"></script>
     <!-- YouTube API -->
     <script src="https://www.youtube.com/iframe_api"></script>
+    <!-- QR Code Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <!-- Application Script -->
     <script>
         const firebaseConfig = {
@@ -124,8 +153,8 @@
             youtubeAPIReady: false
         };
 
-        const SLIDE_DURATION_MS = 10000; // 10 seconds
-        const SLIDE_DURATION_S = 10; // 10 seconds
+        const SLIDE_DURATION_MS = 30000; // 30 seconds
+        const SLIDE_DURATION_S = 30; // 30 seconds
 
         // YouTube API callback
         function onYouTubeIframeAPIReady() {
@@ -199,10 +228,27 @@
                 }
                 
                 renderPosters();
+                
+                // Check if there's a poster parameter in the URL and start slideshow
+                checkForPosterParameter();
             }, (error) => {
                 console.error("Error loading slides:", error);
                 renderPosters();
+                checkForPosterParameter();
             });
+        }
+
+        function checkForPosterParameter() {
+            const params = new URLSearchParams(window.location.search);
+            const posterId = params.get("poster");
+            if (posterId) {
+                // Find the poster and start the slideshow
+                const poster = state.posters.find(p => p.id === posterId);
+                if (poster) {
+                    console.log("Found poster from URL parameter:", poster.name);
+                    startSlideshow(posterId);
+                }
+            }
         }
 
         function renderPosters() {
@@ -265,6 +311,12 @@
             state.currentPosterId = posterId;
             state.currentSlideIndex = 0;
 
+            // Hide cursor during slideshow
+            document.body.classList.add("slideshow-active");
+
+            // Update URL with poster parameter
+            window.history.pushState({ posterId: posterId }, "", `?poster=${posterId}`);
+
             // Load slides for this poster
             const slidesRef = state.db.ref("console/slides");
             slidesRef.orderByChild("poster").equalTo(posterId).once("value", (snapshot) => {
@@ -279,7 +331,8 @@
                                 id: child.key,
                                 name: slide.name || "",
                                 image: slide.image || "",
-                                youtube: slide.youtube || ""
+                                youtube: slide.youtube || "",
+                                url: slide.url || ""
                             });
                         }
                     });
@@ -317,6 +370,9 @@
                 clearTimeout(state.slideshowInterval);
             }
 
+            // Handle QR code
+            displayQRCode(slide.url);
+
             // Check if this is a YouTube slide
             if (slide.youtube) {
                 console.log("Loading YouTube video:", slide.youtube);
@@ -324,6 +380,37 @@
             } else if (slide.image) {
                 console.log("Loading image:", slide.image);
                 showImageSlide(slide.image, index);
+            }
+        }
+
+        function displayQRCode(url) {
+            const qrContainer = document.getElementById("qr-code-container");
+            
+            if (!url) {
+                // Hide QR code if no URL
+                qrContainer.style.display = "none";
+                qrContainer.innerHTML = "";
+                return;
+            }
+
+            // Clear previous QR code
+            qrContainer.innerHTML = "";
+
+            // Show and generate new QR code
+            qrContainer.style.display = "flex";
+            
+            try {
+                new QRCode(qrContainer, {
+                    text: url,
+                    width: 205,
+                    height: 205,
+                    colorDark: "#000000",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.H
+                });
+            } catch (e) {
+                console.error("Error generating QR code:", e);
+                qrContainer.style.display = "none";
             }
         }
 
@@ -383,30 +470,37 @@
                 return;
             }
 
-            const iframe = document.getElementById("youtube-player");
+            let iframe = document.getElementById("youtube-player");
             
-            // Create a unique ID for the player
-            const playerId = `youtube-player-${Date.now()}`;
-            iframe.id = playerId;
+            // Clear the iframe completely and recreate it to ensure fresh playback
+            iframe.src = "";
+            iframe.innerHTML = "";
             
+            // Reset iframe with new video
             iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&modestbranding=1&showinfo=0&rel=0&enablejsapi=1&fs=0&iv_load_policy=3&cc_load_policy=0&playsinline=1`;
 
             // Wait a moment for the iframe to load, then try to create a player instance
             setTimeout(() => {
                 try {
-                    const player = new YT.Player(playerId, {
+                    const player = new YT.Player("youtube-player", {
                         events: {
                             'onStateChange': (event) => {
                                 console.log("YouTube player state changed:", event.data);
                                 // State 0 = ENDED
                                 if (event.data === YT.PlayerState.ENDED) {
                                     console.log("YouTube video ended, moving to next slide");
+                                    if (state.slideshowInterval) {
+                                        clearTimeout(state.slideshowInterval);
+                                    }
                                     showSlide(slideIndex + 1);
                                 }
                             },
                             'onError': (event) => {
                                 console.log("YouTube player error:", event.data);
                                 // Move to next slide on error
+                                if (state.slideshowInterval) {
+                                    clearTimeout(state.slideshowInterval);
+                                }
                                 showSlide(slideIndex + 1);
                             }
                         }
@@ -441,6 +535,9 @@
         }
 
         function exitSlideshow() {
+            // Show cursor again
+            document.body.classList.remove("slideshow-active");
+
             // Stop the slideshow
             if (state.slideshowInterval) {
                 clearTimeout(state.slideshowInterval);
@@ -451,6 +548,14 @@
 
             // Show progress bar again
             document.getElementById("progress-bar").style.display = "block";
+
+            // Clear QR code
+            const qrContainer = document.getElementById("qr-code-container");
+            qrContainer.style.display = "none";
+            qrContainer.innerHTML = "";
+
+            // Clear URL parameter
+            window.history.pushState({}, "", window.location.pathname);
 
             // Turn off the slides listener
             state.db.ref("console/slides").off();
