@@ -3,76 +3,470 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LEGO Poster Control</title>
-    <link rel="stylesheet" href="styles.css">
-    <!-- Font Awesome for icons -->
+    <title>BrickMMO Poster Viewer</title>
+    <link rel="stylesheet" href="https://www.w3schools.com/w3css/4/w3.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+        }
+        .poster-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            padding: 20px;
+        }
+        .poster-card {
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+        .poster-card:hover {
+            transform: scale(1.05);
+        }
+        #slideshow {
+            width: 100%;
+            height: 100vh;
+            object-fit: contain;
+        }
+        #youtube-player {
+            width: 100%;
+            height: 100vh;
+        }
+        .slideshow-container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .back-button {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+        }
+        @keyframes progress {
+            from {
+                width: 0;
+            }
+            to {
+                width: 100%;
+            }
+        }
+        .progress-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            height: 4px;
+            background: #4CAF50;
+            width: 0;
+            animation: progress 10s linear forwards;
+        }
+    </style>
 </head>
-<body>
-    <div class="container">
-        <header>
-            <h1>LEGO Poster Control</h1>
-        </header>
-
-        <div class="controls-container">
-            <!-- Window 1 -->
-            <div class="control-box" id="window-1">
-                <div class="button-grid">
-                    <button class="control-button" id="btn-fans-1" data-control="fans-1" aria-label="Toggle Fans 1">
-                        <i class="fas fa-fan"></i>
-                    </button>
-                    <button class="control-button" id="btn-lights-1" data-control="lights-1" aria-label="Toggle Lights 1">
-                        <i class="fas fa-lightbulb"></i>
-                    </button>
-                    <button class="control-button" id="btn-room-1" data-control="room-1" aria-label="Toggle Room 1">
-                        <i class="fas fa-door-open"></i>
-                    </button>
-                </div>
+<body class="w3-light-grey">
+    <!-- Poster List View -->
+    <div id="poster-list-view" class="w3-container">
+        <div class="w3-padding-large">
+            <h1 class="w3-text-teal w3-center">
+                <i class="fas fa-cube"></i> BrickMMO Posters
+            </h1>
+            <div id="loading-message" class="w3-center w3-padding">
+                <i class="fas fa-spinner fa-spin"></i> Loading posters...
             </div>
-
-            <!-- Window 2 -->
-            <div class="control-box" id="window-2">
-                <div class="button-grid">
-                    <button class="control-button placeholder" disabled aria-label="Button 4">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                    <button class="control-button placeholder" disabled aria-label="Button 5">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                    <button class="control-button placeholder" disabled aria-label="Button 6">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                </div>
+            <div class="poster-grid" id="posters-grid" style="display: none;">
+                <!-- Populated by JavaScript -->
             </div>
-
-            <!-- Window 3 -->
-            <div class="control-box" id="window-3">
-                <div class="button-grid">
-                    <button class="control-button placeholder" disabled aria-label="Button 7">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                    <button class="control-button placeholder" disabled aria-label="Button 8">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                    <button class="control-button placeholder" disabled aria-label="Button 9">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                </div>
+            <div id="no-posters-message" class="w3-center w3-padding w3-text-grey" style="display: none;">
+                <p>No posters available</p>
             </div>
         </div>
-
-        <footer>
-            <p class="connection-status" id="connection-status">
-                <span class="status-dot"></span>
-                <span class="status-label">Connecting to Firebase...</span>
-            </p>
-        </footer>
     </div>
 
-    <!-- Firebase SDK (Compat version for global firebase object) -->
-    <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-compat.js"></script>
+    <!-- Slideshow View -->
+    <div id="slideshow-view" style="display: none;">
+        <div class="slideshow-container">
+            <img id="slideshow" src="" alt="Slide" style="display: none;">
+            <div id="youtube-player-container" style="display: none; width: 100%; height: 100vh;">
+                <iframe id="youtube-player" style="width: 100%; height: 100%; border: none;"></iframe>
+            </div>
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+    </div>
 
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-compat.js"></script>
+    <!-- YouTube API -->
+    <script src="https://www.youtube.com/iframe_api"></script>
     <!-- Application Script -->
-    <script src="app.js"></script>
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAT00cUhl_nAqMAwGJDrtti_rl8opyXZV8",
+            authDomain: "brickmmoposter.firebaseapp.com",
+            databaseURL: "https://brickmmoposter-default-rtdb.firebaseio.com",
+            projectId: "brickmmoposter",
+            storageBucket: "brickmmoposter.firebasestorage.app",
+            messagingSenderId: "836270662076",
+            appId: "1:836270662076:web:861e5edd84e39dabd50bb9"
+        };
+
+        const state = {
+            posters: [],
+            slides: [],
+            db: null,
+            currentPosterId: null,
+            currentSlideIndex: 0,
+            slideshowInterval: null,
+            youtubePlayer: null,
+            youtubeAPIReady: false
+        };
+
+        const SLIDE_DURATION_MS = 10000; // 10 seconds
+        const SLIDE_DURATION_S = 10; // 10 seconds
+
+        // YouTube API callback
+        function onYouTubeIframeAPIReady() {
+            state.youtubeAPIReady = true;
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            initializeFirebase();
+            
+            // Allow ESC key to exit slideshow
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    exitSlideshow();
+                }
+            });
+        });
+
+        function initializeFirebase() {
+            try {
+                const app = firebase.initializeApp(firebaseConfig);
+                state.db = firebase.database(app);
+                loadPosters();
+            } catch (error) {
+                console.error("Firebase initialization error:", error);
+                document.getElementById("loading-message").innerHTML = "Failed to load posters";
+            }
+        }
+
+        function loadPosters() {
+            const postersRef = state.db.ref("console/posters");
+            
+            postersRef.on("value", (snapshot) => {
+                state.posters = [];
+                if (snapshot.exists()) {
+                    snapshot.forEach((child) => {
+                        state.posters.push({
+                            id: child.key,
+                            name: child.val().name || "",
+                            youtube: child.val().youtube || "",
+                            slideCount: 0
+                        });
+                    });
+                }
+                
+                // Load slide counts for each poster
+                loadSlideCounts();
+            }, (error) => {
+                console.error("Error loading posters:", error);
+                document.getElementById("loading-message").innerHTML = "Error loading posters";
+            });
+        }
+
+        function loadSlideCounts() {
+            const slidesRef = state.db.ref("console/slides");
+            
+            slidesRef.on("value", (snapshot) => {
+                // Reset counts
+                state.posters.forEach(poster => {
+                    poster.slideCount = 0;
+                });
+                
+                // Count slides per poster
+                if (snapshot.exists()) {
+                    snapshot.forEach((child) => {
+                        const slide = child.val();
+                        const poster = state.posters.find(p => p.id === slide.poster);
+                        if (poster) {
+                            poster.slideCount++;
+                        }
+                    });
+                }
+                
+                renderPosters();
+            }, (error) => {
+                console.error("Error loading slides:", error);
+                renderPosters();
+            });
+        }
+
+        function renderPosters() {
+            const grid = document.getElementById("posters-grid");
+            const loadingMsg = document.getElementById("loading-message");
+            const noMsg = document.getElementById("no-posters-message");
+
+            loadingMsg.style.display = "none";
+
+            if (state.posters.length === 0) {
+                noMsg.style.display = "block";
+                grid.style.display = "none";
+                return;
+            }
+
+            grid.style.display = "grid";
+            noMsg.style.display = "none";
+            grid.innerHTML = "";
+
+            state.posters.forEach((poster) => {
+                const card = document.createElement("div");
+                card.className = "w3-card-4 w3-white poster-card";
+                card.style.cursor = "pointer";
+                card.onclick = () => startSlideshow(poster.id);
+                
+                // Create thumbnail content based on whether there's YouTube or image
+                let thumbnailContent = '';
+                if (poster.youtube) {
+                    thumbnailContent = `
+                        <div style="color: white; font-size: 14px;">
+                            <i class="fab fa-youtube" style="font-size: 48px; margin-bottom: 10px;"></i>
+                            <p style="margin: 10px 0 0 0;">YouTube</p>
+                        </div>
+                    `;
+                } else {
+                    thumbnailContent = `
+                        <div>
+                            <i class="fas fa-image" style="font-size: 48px; color: white; margin-bottom: 10px;"></i>
+                            <p style="color: white; margin: 10px 0 0 0; font-size: 14px;">${poster.slideCount} slide${poster.slideCount !== 1 ? 's' : ''}</p>
+                        </div>
+                    `;
+                }
+                
+                card.innerHTML = `
+                    <div class="w3-container w3-center w3-padding-large" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 150px; display: flex; align-items: center; justify-content: center;">
+                        ${thumbnailContent}
+                    </div>
+                    <div class="w3-container w3-padding">
+                        <h3 class="w3-text-teal w3-margin-top-0">${escapeHtml(poster.name)}</h3>
+                        <button class="w3-button w3-teal w3-block">
+                            <i class="fas fa-play"></i> View
+                        </button>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function startSlideshow(posterId) {
+            state.currentPosterId = posterId;
+            state.currentSlideIndex = 0;
+
+            // Load slides for this poster
+            const slidesRef = state.db.ref("console/slides");
+            slidesRef.orderByChild("poster").equalTo(posterId).once("value", (snapshot) => {
+                state.slides = [];
+                if (snapshot.exists()) {
+                    snapshot.forEach((child) => {
+                        const slide = child.val();
+                        console.log("Slide:", slide);
+                        // Include slides with images or YouTube
+                        if (slide.image || slide.youtube) {
+                            state.slides.push({
+                                id: child.key,
+                                name: slide.name || "",
+                                image: slide.image || "",
+                                youtube: slide.youtube || ""
+                            });
+                        }
+                    });
+                }
+
+                console.log("Found slides:", state.slides.length);
+
+                if (state.slides.length === 0) {
+                    alert("No slides with images for this poster. Please add slides in the console.");
+                    return;
+                }
+
+                // Show slideshow view
+                document.getElementById("poster-list-view").style.display = "none";
+                document.getElementById("slideshow-view").style.display = "block";
+
+                // Start the slideshow
+                showSlide(0);
+            });
+        }
+
+        function showSlide(index) {
+            if (index >= state.slides.length) {
+                // Loop back to start
+                index = 0;
+            }
+
+            state.currentSlideIndex = index;
+            const slide = state.slides[index];
+
+            console.log("Loading slide:", slide);
+
+            // Clear existing interval
+            if (state.slideshowInterval) {
+                clearTimeout(state.slideshowInterval);
+            }
+
+            // Check if this is a YouTube slide
+            if (slide.youtube) {
+                console.log("Loading YouTube video:", slide.youtube);
+                showYouTubeVideo(slide.youtube, index);
+            } else if (slide.image) {
+                console.log("Loading image:", slide.image);
+                showImageSlide(slide.image, index);
+            }
+        }
+
+        function showImageSlide(imageUrl, slideIndex) {
+            const img = document.getElementById("slideshow");
+            const youtubeContainer = document.getElementById("youtube-player-container");
+            const progressBar = document.getElementById("progress-bar");
+            
+            youtubeContainer.style.display = "none";
+            img.style.display = "block";
+            progressBar.style.display = "block";
+            img.src = imageUrl;
+            
+            // Handle image errors
+            img.onerror = () => {
+                console.error("Failed to load image:", imageUrl);
+                showSlide(slideIndex + 1);
+            };
+            
+            img.onload = () => {
+                console.log("Image loaded successfully");
+                // Reset and start progress bar animation
+                const progressBar = document.getElementById("progress-bar");
+                progressBar.style.width = "0";
+                progressBar.style.animation = "none";
+                // Force reflow to restart animation
+                void progressBar.offsetWidth;
+                progressBar.style.animation = `progress ${SLIDE_DURATION_S}s linear forwards`;
+
+                // Set interval for next slide after duration
+                state.slideshowInterval = setTimeout(() => {
+                    showSlide(slideIndex + 1);
+                }, SLIDE_DURATION_MS);
+            };
+        }
+
+        function showYouTubeVideo(youtubeUrl, slideIndex) {
+            const img = document.getElementById("slideshow");
+            const youtubeContainer = document.getElementById("youtube-player-container");
+            const progressBar = document.getElementById("progress-bar");
+
+            img.style.display = "none";
+            youtubeContainer.style.display = "block";
+            
+            // Hide progress bar for YouTube videos
+            progressBar.style.display = "none";
+
+            // Extract video ID from YouTube URL
+            const videoId = extractYouTubeVideoId(youtubeUrl);
+            
+            if (!videoId) {
+                console.error("Could not extract video ID from:", youtubeUrl);
+                // Skip to next slide
+                state.slideshowInterval = setTimeout(() => {
+                    showSlide(slideIndex + 1);
+                }, 2000);
+                return;
+            }
+
+            const iframe = document.getElementById("youtube-player");
+            
+            // Create a unique ID for the player
+            const playerId = `youtube-player-${Date.now()}`;
+            iframe.id = playerId;
+            
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&modestbranding=1&showinfo=0&rel=0&enablejsapi=1&fs=0&iv_load_policy=3&cc_load_policy=0&playsinline=1`;
+
+            // Wait a moment for the iframe to load, then try to create a player instance
+            setTimeout(() => {
+                try {
+                    const player = new YT.Player(playerId, {
+                        events: {
+                            'onStateChange': (event) => {
+                                console.log("YouTube player state changed:", event.data);
+                                // State 0 = ENDED
+                                if (event.data === YT.PlayerState.ENDED) {
+                                    console.log("YouTube video ended, moving to next slide");
+                                    showSlide(slideIndex + 1);
+                                }
+                            },
+                            'onError': (event) => {
+                                console.log("YouTube player error:", event.data);
+                                // Move to next slide on error
+                                showSlide(slideIndex + 1);
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.log("Could not create YT.Player, using fallback timeout:", e);
+                    // Fallback: Set a timeout for maximum video duration
+                    if (state.slideshowInterval) {
+                        clearTimeout(state.slideshowInterval);
+                    }
+                    state.slideshowInterval = setTimeout(() => {
+                        console.log("Video timeout reached, moving to next slide");
+                        showSlide(slideIndex + 1);
+                    }, 10 * 60 * 1000); // 10 minutes fallback
+                }
+            }, 500);
+
+            // Also set a fallback timeout in case the player events don't fire
+            if (state.slideshowInterval) {
+                clearTimeout(state.slideshowInterval);
+            }
+            state.slideshowInterval = setTimeout(() => {
+                console.log("Video maximum timeout reached, moving to next slide");
+                showSlide(slideIndex + 1);
+            }, 15 * 60 * 1000); // 15 minutes absolute maximum
+        }
+
+        function extractYouTubeVideoId(url) {
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        }
+
+        function exitSlideshow() {
+            // Stop the slideshow
+            if (state.slideshowInterval) {
+                clearTimeout(state.slideshowInterval);
+            }
+
+            // Clear YouTube iframe
+            document.getElementById("youtube-player").src = "";
+
+            // Show progress bar again
+            document.getElementById("progress-bar").style.display = "block";
+
+            // Turn off the slides listener
+            state.db.ref("console/slides").off();
+
+            // Show poster list
+            state.currentPosterId = null;
+            state.slides = [];
+            document.getElementById("slideshow-view").style.display = "none";
+            document.getElementById("poster-list-view").style.display = "block";
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
 </body>
 </html>

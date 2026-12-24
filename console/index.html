@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BrickMMO Poster Console</title>
+    <link rel="stylesheet" href="https://www.w3schools.com/w3css/4/w3.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="w3-light-grey">
+    <!-- Login Screen -->
+    <div id="login-screen" class="w3-display-container w3-animate-opacity" style="height: 100vh;">
+        <div class="w3-display-middle w3-card-4 w3-white w3-padding-large" style="width: 350px;">
+            <h1 class="w3-center w3-text-teal">BrickMMO Console</h1>
+            <form id="login-form" class="w3-container">
+                <label class="w3-text-teal"><b>Email</b></label>
+                <input id="login-email" class="w3-input w3-border w3-margin-bottom" type="email" required>
+
+                <label class="w3-text-teal"><b>Password</b></label>
+                <input id="login-password" class="w3-input w3-border w3-margin-bottom" type="password" required>
+
+                <div id="login-error" class="w3-text-red w3-margin-bottom" style="display: none;"></div>
+
+                <button type="submit" class="w3-button w3-block w3-teal w3-padding w3-margin-top">Sign In</button>
+                <div class="w3-text-center w3-margin-top">
+                    <div id="login-loading" style="display: none;">
+                        <i class="fas fa-spinner fa-spin"></i> Signing in...
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Dashboard Screen -->
+    <div id="dashboard-screen" style="display: none;">
+        <!-- Top Navigation -->
+        <div class="w3-top w3-bar w3-teal w3-padding w3-xlarge">
+            <div class="w3-bar-item">
+                <i class="fas fa-cube"></i> BrickMMO Poster Console
+            </div>
+            <div style="flex: 1;"></div>
+            <div class="w3-bar-item w3-right">
+                <span id="user-email"></span>
+            </div>
+            <button id="logout-btn" class="w3-bar-item w3-button w3-right">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </button>
+        </div>
+
+        <!-- Main Content -->
+        <div class="w3-container" style="margin-top: 60px; padding: 20px;">
+            <!-- Tab Buttons -->
+            <div class="w3-margin-bottom">
+                <button class="w3-button w3-teal tablink" onclick="switchTab('posters-tab')">
+                    <i class="fas fa-image"></i> Posters
+                </button>
+                <button class="w3-button w3-grey tablink" onclick="switchTab('slides-tab')">
+                    <i class="fas fa-film"></i> Slides
+                </button>
+                <button class="w3-button w3-grey tablink" onclick="switchTab('settings-tab')">
+                    <i class="fas fa-cog"></i> Settings
+                </button>
+            </div>
+
+            <!-- POSTERS TAB -->
+            <div id="posters-tab" class="w3-panel w3-border">
+                <!-- Posters List Page -->
+                <div id="posters-list-page">
+                    <h2 class="w3-text-teal">Manage Posters</h2>
+                    <button class="w3-button w3-teal w3-margin-bottom" onclick="goToAddPoster()">
+                        <i class="fas fa-plus"></i> Add New Poster
+                    </button>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div id="posters-list" class="w3-responsive">
+                            <table class="w3-table w3-striped w3-border">
+                                <tr class="w3-teal">
+                                    <th>Name</th>
+                                    <th>Actions</th>
+                                </tr>
+                                <tbody id="posters-tbody">
+                                    <!-- Populated by JavaScript -->
+                                </tbody>
+                            </table>
+                            <p id="no-posters-message" class="w3-text-grey">No posters yet. Create one!</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Posters Add Page -->
+                <div id="posters-add-page" style="display: none;">
+                    <button class="w3-button w3-grey w3-margin-bottom" onclick="goToPostersListPage()">
+                        <i class="fas fa-arrow-left"></i> Back to Posters
+                    </button>
+                    <h2 class="w3-text-teal">Add New Poster</h2>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Poster Name</b></label>
+                            <input id="poster-name-input" class="w3-input w3-border" type="text" placeholder="Enter poster name">
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>YouTube URL (Optional)</b></label>
+                            <input id="poster-youtube-input" class="w3-input w3-border" type="url" placeholder="https://www.youtube.com/watch?v=...">
+                            <p class="w3-small w3-text-grey w3-margin-top">Enter a full YouTube URL (optional)</p>
+                        </div>
+                        <button class="w3-button w3-teal w3-padding" onclick="addPoster()">
+                            <i class="fas fa-plus"></i> Add Poster
+                        </button>
+                        <div id="poster-add-error" class="w3-text-red w3-margin-top" style="display: none;"></div>
+                    </div>
+                </div>
+
+                <!-- Posters Edit Page -->
+                <div id="posters-edit-page" style="display: none;">
+                    <button class="w3-button w3-grey w3-margin-bottom" onclick="goToPostersListPage()">
+                        <i class="fas fa-arrow-left"></i> Back to Posters
+                    </button>
+                    <h2 class="w3-text-teal">Edit Poster</h2>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Poster Name</b></label>
+                            <input id="edit-poster-name-input" class="w3-input w3-border" type="text" placeholder="Enter poster name">
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>YouTube URL (Optional)</b></label>
+                            <input id="edit-poster-youtube-input" class="w3-input w3-border" type="url" placeholder="https://www.youtube.com/watch?v=...">
+                            <p class="w3-small w3-text-grey w3-margin-top">Leave blank to remove YouTube URL</p>
+                        </div>
+                        <button class="w3-button w3-teal w3-padding" onclick="savePoster()">
+                            <i class="fas fa-save"></i> Save Changes
+                        </button>
+                        <button class="w3-button w3-red w3-padding w3-margin-left" onclick="goToPostersListPage()">
+                            <i class="fas fa-times"></i> Cancel
+                        </button>
+                        <div id="poster-edit-error" class="w3-text-red w3-margin-top" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDES TAB -->
+            <div id="slides-tab" class="w3-panel w3-border" style="display: none;">
+                <!-- Slides List Page -->
+                <div id="slides-list-page">
+                    <h2 class="w3-text-teal">Manage Slides</h2>
+                    <button class="w3-button w3-teal w3-margin-bottom" onclick="goToAddSlide()">
+                        <i class="fas fa-plus"></i> Add New Slide
+                    </button>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div id="slides-list" class="w3-responsive">
+                            <table class="w3-table w3-striped w3-border">
+                                <tr class="w3-teal">
+                                    <th>Name</th>
+                                    <th>Poster</th>
+                                    <th>Media</th>
+                                    <th>Actions</th>
+                                </tr>
+                                <tbody id="slides-tbody">
+                                    <!-- Populated by JavaScript -->
+                                </tbody>
+                            </table>
+                            <p id="no-slides-message" class="w3-text-grey">No slides yet. Create one!</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Slides Add Page -->
+                <div id="slides-add-page" style="display: none;">
+                    <button class="w3-button w3-grey w3-margin-bottom" onclick="goToSlidesListPage()">
+                        <i class="fas fa-arrow-left"></i> Back to Slides
+                    </button>
+                    <h2 class="w3-text-teal">Add New Slide</h2>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Slide Name</b></label>
+                            <input id="slide-name-input" class="w3-input w3-border" type="text" placeholder="Enter slide name">
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Image (Optional)</b></label>
+                            <input id="slide-image-input" class="w3-input w3-border" type="file" accept="image/*">
+                            <p class="w3-small w3-text-grey w3-margin-top">Supported formats: JPG, PNG, GIF, WebP</p>
+                            <div id="image-preview-container" style="display: none; margin-top: 10px;">
+                                <img id="image-preview" src="" style="max-width: 100%; max-height: 200px; border: 1px solid #ccc;">
+                            </div>
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>YouTube URL (Optional)</b></label>
+                            <input id="slide-youtube-input" class="w3-input w3-border" type="url" placeholder="https://www.youtube.com/watch?v=...">
+                            <p class="w3-small w3-text-grey w3-margin-top">Enter a full YouTube URL (image and YouTube are optional, but at least one is required)</p>
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Poster</b></label>
+                            <select id="slide-poster-select" class="w3-input w3-border">
+                                <option value="">Select a poster...</option>
+                            </select>
+                        </div>
+                        <button class="w3-button w3-teal w3-padding" id="add-slide-btn" onclick="addSlide()">
+                            <i class="fas fa-plus"></i> Add Slide
+                        </button>
+                        <div id="slide-add-error" class="w3-text-red w3-margin-top" style="display: none;"></div>
+                        <div id="slide-upload-progress" class="w3-text-grey w3-margin-top" style="display: none;">
+                            <i class="fas fa-spinner fa-spin"></i> Uploading...
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Slides Edit Page -->
+                <div id="slides-edit-page" style="display: none;">
+                    <button class="w3-button w3-grey w3-margin-bottom" onclick="goToSlidesListPage()">
+                        <i class="fas fa-arrow-left"></i> Back to Slides
+                    </button>
+                    <h2 class="w3-text-teal">Edit Slide</h2>
+
+                    <div class="w3-card-4 w3-white w3-padding">
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Slide Name</b></label>
+                            <input id="edit-slide-name-input" class="w3-input w3-border" type="text" placeholder="Enter slide name">
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Image (Optional)</b></label>
+                            <div id="edit-image-preview-container" style="margin-bottom: 10px;">
+                                <img id="edit-image-preview" src="" style="max-width: 100%; max-height: 200px; border: 1px solid #ccc; display: none;">
+                            </div>
+                            <input id="edit-slide-image-input" class="w3-input w3-border" type="file" accept="image/*">
+                            <p class="w3-small w3-text-grey w3-margin-top">Leave blank to keep current image</p>
+                            <div id="edit-new-image-preview" style="display: none; margin-top: 10px;">
+                                <p class="w3-small w3-text-grey">New image preview:</p>
+                                <img id="edit-new-image-preview-img" src="" style="max-width: 100%; max-height: 200px; border: 1px solid #ccc;">
+                            </div>
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>YouTube URL (Optional)</b></label>
+                            <input id="edit-slide-youtube-input" class="w3-input w3-border" type="url" placeholder="https://www.youtube.com/watch?v=...">
+                            <p class="w3-small w3-text-grey w3-margin-top">Leave blank to remove YouTube URL</p>
+                        </div>
+                        <div class="w3-margin-bottom">
+                            <label class="w3-text-teal"><b>Poster</b></label>
+                            <select id="edit-slide-poster-select" class="w3-input w3-border">
+                                <option value="">Select a poster...</option>
+                            </select>
+                        </div>
+                        <button class="w3-button w3-teal w3-padding" id="save-slide-btn" onclick="saveSlide()">
+                            <i class="fas fa-save"></i> Save Changes
+                        </button>
+                        <button class="w3-button w3-red w3-padding w3-margin-left" onclick="goToSlidesListPage()">
+                            <i class="fas fa-times"></i> Cancel
+                        </button>
+                        <div id="slide-edit-error" class="w3-text-red w3-margin-top" style="display: none;"></div>
+                        <div id="slide-edit-progress" class="w3-text-grey w3-margin-top" style="display: none;">
+                            <i class="fas fa-spinner fa-spin"></i> Saving...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SETTINGS TAB -->
+            <div id="settings-tab" class="w3-panel w3-border" style="display: none;">
+                <h2 class="w3-text-teal">Settings</h2>
+                <div class="w3-card-4 w3-white w3-padding">
+                    <p class="w3-text-grey">Settings module will be implemented soon.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-compat.js"></script>
+    <!-- Application Script -->
+    <script src="app.js"></script>
+</body>
+</html>
