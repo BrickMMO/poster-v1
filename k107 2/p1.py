@@ -14,7 +14,7 @@ from smbus2 import SMBus
 TCA_ADDRESS = 0x70
 OLED_ADDRESS = 0x3C
 WIDE_OLED_CHANNEL = 0
-SQUARE_OLED_CHANNEL = 7
+SQUARE_OLED_CHANNEL = 2
 
 GRID_WIDTH = 32
 GRID_HEIGHT = 8
@@ -30,7 +30,7 @@ GRID_WAVE_COLORS = (
     Color(255, 0, 255),  # Purple
 )
 
-STRIP_COUNT = 20
+STRIP_COUNT = 23
 STRIP_PIN = 19
 STRIP_CHANNEL = 1
 STRIP_BRIGHTNESS = 50
@@ -177,7 +177,9 @@ def init_led_grid():
     )
 
 
+'''
 def update_led_grid(lit_count=GRID_COUNT):
+
     offset = int((time.monotonic() - started_at) / FRAME_DELAY)
     band_width = 5
 
@@ -191,6 +193,70 @@ def update_led_grid(lit_count=GRID_COUNT):
             band = (column + row - offset) // band_width
             color = GRID_WAVE_COLORS[band % len(GRID_WAVE_COLORS)]
             ws.ws2811_led_set(led_grid, pixel, color if pixel < lit_count else 0)
+'''
+
+def update_led_grid(lit_count=GRID_COUNT):
+    elapsed = time.monotonic() - started_at
+
+    blue_background = Color(0, 0, 10)
+    blue_on = Color(0, 0, 30)
+    red_background = Color(10, 0, 0)
+    red_on = Color(30, 0, 0)
+
+    # Fill and drain the battery over 12 seconds.
+    charge = round(3.5 - 2.5 * math.cos(math.tau * elapsed / 12))
+
+    # Move the highlight to the next indicator once a second.
+    active_indicator = int(elapsed) % 3
+
+    wave = [
+        round(3.5 + 2.5 * math.sin(column * 0.75 - elapsed * 1.5))
+        for column in range(10)
+    ]
+
+    for pixel in range(GRID_COUNT):
+        if pixel >= lit_count:
+            ws.ws2811_led_set(led_grid, pixel, 0)
+            continue
+
+        column, row = divmod(pixel, GRID_HEIGHT)
+        if GRID_SERPENTINE and column % 2 == 1:
+            row = GRID_HEIGHT - 1 - row
+
+        # Left window: blue battery.
+        if column < 11:
+            color = blue_background
+
+            if 1 <= column <= 8 and 1 <= row <= 6:
+                if column in (1, 8) or row in (1, 6):
+                    color = blue_on
+                elif column < 2 + charge:
+                    color = blue_on
+            elif column == 9 and row in (3, 4):
+                color = blue_on
+
+        # Middle window: red scrolling waveform.
+        elif column < 21:
+            color = red_background
+            x = column - 11
+            current_y = wave[x]
+            previous_y = wave[max(0, x - 1)]
+
+            if min(previous_y, current_y) <= row <= max(previous_y, current_y):
+                color = red_on
+
+        # Right window: blue indicators, one active at a time.
+        else:
+            color = blue_background
+            x = column - 21
+            start_x = (1, 4, 7)[active_indicator]
+
+            if start_x <= x < start_x + 2 and 2 <= row <= 5:
+                color = blue_on
+
+        ws.ws2811_led_set(led_grid, pixel, color)
+
+
 
 
 def init_led_strip():
