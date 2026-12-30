@@ -198,10 +198,10 @@ def update_led_grid(lit_count=GRID_COUNT):
 def update_led_grid(lit_count=GRID_COUNT):
     elapsed = time.monotonic() - started_at
 
-    blue_background = Color(0, 0, 10)
-    blue_on = Color(0, 0, 30)
-    red_background = Color(10, 0, 0)
-    red_on = Color(30, 0, 0)
+    blue_background = Color(0, 0, 6)
+    blue_on = Color(0, 0, 100)
+    red_background = Color(6, 0, 0)
+    red_on = Color(100, 0, 0)
 
     # Fill and drain the battery over 12 seconds.
     charge = round(3.5 - 2.5 * math.cos(math.tau * elapsed / 12))

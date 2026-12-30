@@ -26,4 +26,6 @@ fi
 
 sleep 5
 
+wtype -M alt -M logo -k h -m logo -m alt || echo "Could not hide cursor" >&2
+
 exec sudo -n "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/p1.py"
