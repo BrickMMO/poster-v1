@@ -282,7 +282,6 @@ function loadPosters() {
 
 function addPoster() {
     const name = document.getElementById("poster-name-input").value.trim();
-    const youtube = document.getElementById("poster-youtube-input").value.trim();
 
     const errorDiv = document.getElementById("poster-add-error");
     errorDiv.style.display = "none";
@@ -297,11 +296,9 @@ function addPoster() {
     const newPosterId = postersRef.push().key;
 
     postersRef.child(newPosterId).set({
-        name: name,
-        youtube: youtube
+        name: name
     }).then(() => {
         document.getElementById("poster-name-input").value = "";
-        document.getElementById("poster-youtube-input").value = "";
         goToPostersListPage();
     }).catch((error) => {
         errorDiv.textContent = "Error adding poster: " + error.message;
@@ -327,14 +324,12 @@ function goToEditPoster(posterId) {
     document.getElementById("posters-add-page").style.display = "none";
     document.getElementById("posters-edit-page").style.display = "block";
     document.getElementById("edit-poster-name-input").value = poster.name;
-    document.getElementById("edit-poster-youtube-input").value = poster.youtube || "";
     document.getElementById("poster-edit-error").style.display = "none";
     document.getElementById("edit-poster-name-input").focus();
 }
 
 function savePoster() {
     const name = document.getElementById("edit-poster-name-input").value.trim();
-    const youtube = document.getElementById("edit-poster-youtube-input").value.trim();
     const errorDiv = document.getElementById("poster-edit-error");
     errorDiv.style.display = "none";
 
@@ -345,8 +340,7 @@ function savePoster() {
     }
 
     state.db.ref(`console/posters/${state.editingPosterId}`).update({
-        name: name,
-        youtube: youtube
+        name: name
     }).then(() => {
         state.editingPosterId = null;
         goToPostersListPage();
